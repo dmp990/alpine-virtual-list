@@ -1,6 +1,8 @@
 (function () {
   const DEFAULT_ITEM_HEIGHT = 40;
   const DEFAULT_OVERSCAN = 5;
+  // Keep the spacer and row positions within the browser's layout limits.
+  const MAX_SCROLL_HEIGHT = 16_000_000;
 
   function normalizeVirtualListOptions(value = {}) {
     const options = Array.isArray(value) ? { items: value } : value || {};
@@ -50,8 +52,11 @@
     }
 
     const visibleStart = clamp(Math.floor(top / size), 0, count - 1);
-    const visibleCount = Math.max(1, Math.ceil(height / size));
-    const visibleEnd = clamp(visibleStart + visibleCount, 0, count);
+    const visibleEnd = clamp(
+      Math.ceil((top + height) / size),
+      visibleStart + 1,
+      count,
+    );
     const start = clamp(visibleStart - buffer, 0, count);
     const end = clamp(visibleEnd + buffer, start, count);
 
@@ -70,7 +75,9 @@
       "virtual-list",
       (el, { expression }, { cleanup, effect, evaluateLater }) => {
         const evaluate = evaluateLater(expression || "{}");
-        const template = el.querySelector("template");
+        const template = Array.from(el.children).find(
+          (child) => child.localName === "template",
+        );
 
         if (!template) {
           warn(
@@ -161,36 +168,57 @@
 
   function renderWindow(Alpine, el, template, mount, state) {
     const { items, itemHeight, overscan } = state.options;
+    const totalHeight = items.length * itemHeight;
+    mount.style.height = `${Math.min(totalHeight, MAX_SCROLL_HEIGHT)}px`;
+
+    const viewportHeight = el.clientHeight;
+    const scrollTop = Math.max(0, el.scrollTop);
+    const maxScrollTop = el.scrollHeight - viewportHeight;
+    const maxVirtualScrollTop = totalHeight - viewportHeight;
+    let virtualScrollTop = scrollTop;
+    let offset = 0;
+
+    if (maxScrollTop > 0 && maxVirtualScrollTop > maxScrollTop + 1) {
+      const physicalTop = Math.min(scrollTop, maxScrollTop);
+      // Scroll dimensions are rounded, while scrollTop can be fractional.
+      const atEnd = physicalTop > 0 && maxScrollTop - physicalTop <= 1;
+      const progress = atEnd ? 1 : physicalTop / maxScrollTop;
+      virtualScrollTop = progress * maxVirtualScrollTop;
+      offset = physicalTop - virtualScrollTop;
+    }
+
     const range = getVirtualRange({
       itemCount: items.length,
       itemHeight,
-      viewportHeight: el.clientHeight,
-      scrollTop: el.scrollTop,
+      viewportHeight,
+      scrollTop: virtualScrollTop,
       overscan,
     });
 
     state.range = range;
-    mount.style.height = `${range.totalHeight}px`;
 
     const activeKeys = new Set();
 
     for (let index = range.start; index < range.end; index += 1) {
       const item = items[index];
       const key = getItemKey(state.options, item, index);
-      const top = index * itemHeight;
+      const top = index * itemHeight + offset;
       activeKeys.add(key);
 
-      let record = state.nodesByKey.get(key);
-
-      if (!record) {
-        record = createRecord(Alpine, template, state.options, item, index);
-        state.nodesByKey.set(key, record);
-        mount.append(record.node);
-      } else {
-        updateRecord(record, state.options, item, index);
+      const existingRecord = state.nodesByKey.get(key);
+      if (existingRecord) {
+        updateRecord(existingRecord, state.options, item, index);
+        positionRecord(existingRecord, top, itemHeight);
+        continue;
       }
 
+      const record = createRecord(Alpine, template, state.options, item, index);
       positionRecord(record, top, itemHeight);
+      state.nodesByKey.set(key, record);
+      Alpine.mutateDom(() => {
+        mount.append(record.node);
+        Alpine.initTree(record.node);
+      });
     }
 
     for (const [key, record] of state.nodesByKey) {
@@ -216,6 +244,7 @@
 
     node.setAttribute("data-virtual-list-item", "");
     node.style.position = "absolute";
+    node.style.top = "0px";
     node.style.left = "0";
     node.style.right = "0";
     node.style.width = "100%";
@@ -223,7 +252,6 @@
     node.style.willChange = "transform";
 
     Alpine.addScopeToNode(node, scope, template);
-    Alpine.initTree(node);
 
     return { node, scope };
   }

@@ -49,8 +49,11 @@ export function getVirtualRange({
   }
 
   const visibleStart = clamp(Math.floor(top / size), 0, count - 1);
-  const visibleCount = Math.max(1, Math.ceil(height / size));
-  const visibleEnd = clamp(visibleStart + visibleCount, 0, count);
+  const visibleEnd = clamp(
+    Math.ceil((top + height) / size),
+    visibleStart + 1,
+    count,
+  );
   const start = clamp(visibleStart - buffer, 0, count);
   const end = clamp(visibleEnd + buffer, start, count);
 
