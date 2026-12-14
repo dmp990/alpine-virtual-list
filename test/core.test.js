@@ -335,6 +335,43 @@ describe("getVirtualRange", () => {
     expect(range.visibleEnd).toBe(2);
   });
 
+  test.each([0, 3])(
+    "matches rows that overlap the viewport with overscan %i",
+    (overscan) => {
+      const itemCount = 27;
+      const itemHeight = 40.25;
+      const indexes = Array.from({ length: itemCount }, (_, index) => index);
+
+      for (const index of [0, 1, 13, itemCount - 1]) {
+        for (const offset of [0, 0.25, itemHeight - 0.25]) {
+          const scrollTop = index * itemHeight + offset;
+
+          for (const viewportHeight of [0.25, itemHeight, 2 * itemHeight]) {
+            const visible = indexes.filter(
+              (row) =>
+                row * itemHeight < scrollTop + viewportHeight &&
+                (row + 1) * itemHeight > scrollTop,
+            );
+            const range = getVirtualRange({
+              itemCount,
+              itemHeight,
+              scrollTop,
+              viewportHeight,
+              overscan,
+            });
+
+            expect(range).toMatchObject({
+              visibleStart: visible[0],
+              visibleEnd: visible.at(-1) + 1,
+              start: Math.max(0, visible[0] - overscan),
+              end: Math.min(itemCount, visible.at(-1) + 1 + overscan),
+            });
+          }
+        }
+      }
+    },
+  );
+
   // -- single item ---------------------------------------------------------
 
   test("handles a single-item list", () => {
