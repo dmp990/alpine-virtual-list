@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.1](https://github.com/dmp990/alpine-virtual-list/compare/alpine-virtual-list-v0.2.0...alpine-virtual-list-v0.2.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* virtual list viewport coverage and large-list scrolling ([#43](https://github.com/dmp990/alpine-virtual-list/issues/43)) ([84ef253](https://github.com/dmp990/alpine-virtual-list/commit/84ef253a46529753656a44f02d96f687c58fc45a))
+
 ## [0.2.0](https://github.com/dmp990/alpine-virtual-list/compare/alpine-virtual-list-v0.1.1...alpine-virtual-list-v0.2.0) (2026-10-19)
 
 
