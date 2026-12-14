@@ -1,3 +1,4 @@
+import { jest } from "@jest/globals";
 import { Window } from "happy-dom";
 
 const flush = async () => {
@@ -45,6 +46,107 @@ test("virtualized rows initialize in the parent Alpine component and can update 
     </div>
   `;
 
+  const viewport = window.document.getElementById("viewport");
+  Object.defineProperty(viewport, "clientHeight", { value: 88 });
+  const initializedRows = [];
+  window.document
+    .getElementById("component")
+    .addEventListener("row-init", (event) => {
+      initializedRows.push({
+        ...event.detail,
+        top: event.target.style.top,
+        transform: event.target.style.transform,
+      });
+    });
+
+  await withAlpine(window, async () => {
+    const options = [...window.document.querySelectorAll(".option")];
+    expect(options).toHaveLength(2);
+    expect(initializedRows).toEqual([
+      {
+        root: "component",
+        closest: "component",
+        top: "0px",
+        transform: "translateY(0px)",
+      },
+      {
+        root: "component",
+        closest: "component",
+        top: "0px",
+        transform: "translateY(44px)",
+      },
+    ]);
+    expect(options[1].getAttribute("data-selected")).toBe("yes");
+    expect(window.document.getElementById("selected").textContent).toBe("Beta");
+
+    options[0].dispatchEvent(
+      new window.MouseEvent("click", { bubbles: true, cancelable: true }),
+    );
+
+    await flush();
+
+    const updatedOptions = [...window.document.querySelectorAll(".option")];
+    expect(updatedOptions[0].getAttribute("data-selected")).toBe("yes");
+    expect(updatedOptions[1].getAttribute("data-selected")).toBe("no");
+    expect(window.document.getElementById("selected").textContent).toBe(
+      "Alpha",
+    );
+  });
+});
+
+test("scrolling a million-row list reaches the final row with a capped spacer", async () => {
+  const window = new Window({ url: "http://localhost" });
+  window.document.body.innerHTML = `
+    <div x-data>
+      <div id="viewport" x-virtual-list="{
+        items: new Array(1000000), itemHeight: 54, overscan: 0
+      }">
+        <template><div x-bind:data-index="index"></div></template>
+      </div>
+    </div>
+  `;
+  const viewport = window.document.getElementById("viewport");
+  const viewportHeight = 540;
+  const browserHeightLimit = 12_000_000;
+  const getMount = () => viewport.querySelector("[data-virtual-list-mount]");
+  Object.defineProperties(viewport, {
+    clientHeight: { value: viewportHeight },
+    scrollHeight: {
+      get() {
+        return Math.min(
+          Number.parseFloat(getMount().style.height),
+          browserHeightLimit,
+        );
+      },
+    },
+  });
+  const rows = () => [...viewport.querySelectorAll("[data-virtual-list-item]")];
+  const scrollTo = async (top) => {
+    viewport.scrollTop = top;
+    viewport.dispatchEvent(new window.Event("scroll"));
+    await flush();
+  };
+
+  await withAlpine(window, async () => {
+    expect(rows()).toHaveLength(10);
+    expect(rows()[0].dataset.index).toBe("0");
+    expect(getMount().style.height).toBe("16000000px");
+
+    const maxScrollTop = viewport.scrollHeight - viewport.clientHeight;
+    await scrollTo(maxScrollTop / 2);
+    expect(rows()[0].dataset.index).toBe("499995");
+    expect(rows()[0].style.transform).toBe(`translateY(${maxScrollTop / 2}px)`);
+
+    await scrollTo(maxScrollTop - 0.5);
+    expect(rows()).toHaveLength(10);
+    expect(rows()[0].dataset.index).toBe("999990");
+    expect(rows().at(-1).dataset.index).toBe("999999");
+    expect(rows().at(-1).style.height).toBe("54px");
+    expect(rows().at(-1).style.transform).toBe("translateY(11999945.5px)");
+  });
+});
+
+async function withAlpine(window, run) {
   const previousGlobals = {
     window: globalThis.window,
     document: globalThis.document,
@@ -87,70 +189,23 @@ test("virtualized rows initialize in the parent Alpine component and can update 
       window.requestAnimationFrame.bind(window);
     globalThis.cancelAnimationFrame = window.cancelAnimationFrame.bind(window);
 
-    const viewport = window.document.getElementById("viewport");
-    Object.defineProperty(viewport, "clientHeight", {
-      configurable: true,
-      value: 88,
+    await jest.isolateModulesAsync(async () => {
+      const alpineModule = await import("alpinejs");
+      const Alpine =
+        alpineModule.default?.default ??
+        alpineModule.default ??
+        alpineModule.Alpine;
+      window.Alpine = Alpine;
+      await import("../src/index.js");
+      Alpine.start();
+
+      try {
+        await flush();
+        await run();
+      } finally {
+        Alpine.destroyTree?.(window.document.body);
+      }
     });
-    const initializedRows = [];
-    window.document
-      .getElementById("component")
-      .addEventListener("row-init", (event) => {
-        initializedRows.push({
-          ...event.detail,
-          top: event.target.style.top,
-          transform: event.target.style.transform,
-        });
-      });
-
-    const [alpineModule, { default: virtualList }] = await Promise.all([
-      import("alpinejs"),
-      import("../src/index.js"),
-    ]);
-    const Alpine =
-      alpineModule.default?.default ??
-      alpineModule.default ??
-      alpineModule.Alpine;
-
-    window.Alpine = Alpine;
-    Alpine.plugin(virtualList);
-    Alpine.start();
-
-    await flush();
-
-    const options = [...window.document.querySelectorAll(".option")];
-    expect(options).toHaveLength(2);
-    expect(initializedRows).toEqual([
-      {
-        root: "component",
-        closest: "component",
-        top: "0px",
-        transform: "translateY(0px)",
-      },
-      {
-        root: "component",
-        closest: "component",
-        top: "0px",
-        transform: "translateY(44px)",
-      },
-    ]);
-    expect(options[1].getAttribute("data-selected")).toBe("yes");
-    expect(window.document.getElementById("selected").textContent).toBe("Beta");
-
-    options[0].dispatchEvent(
-      new window.MouseEvent("click", { bubbles: true, cancelable: true }),
-    );
-
-    await flush();
-
-    const updatedOptions = [...window.document.querySelectorAll(".option")];
-    expect(updatedOptions[0].getAttribute("data-selected")).toBe("yes");
-    expect(updatedOptions[1].getAttribute("data-selected")).toBe("no");
-    expect(window.document.getElementById("selected").textContent).toBe(
-      "Alpha",
-    );
-
-    Alpine.destroyTree?.(window.document.body);
   } finally {
     window.close();
 
@@ -162,4 +217,4 @@ test("virtualized rows initialize in the parent Alpine component and can update 
       }
     }
   }
-});
+}

@@ -1,6 +1,8 @@
 (function () {
   const DEFAULT_ITEM_HEIGHT = 40;
   const DEFAULT_OVERSCAN = 5;
+  // Keep the spacer and row positions within the browser's layout limits.
+  const MAX_SCROLL_HEIGHT = 16_000_000;
 
   function normalizeVirtualListOptions(value = {}) {
     const options = Array.isArray(value) ? { items: value } : value || {};
@@ -166,23 +168,41 @@
 
   function renderWindow(Alpine, el, template, mount, state) {
     const { items, itemHeight, overscan } = state.options;
+    const totalHeight = items.length * itemHeight;
+    mount.style.height = `${Math.min(totalHeight, MAX_SCROLL_HEIGHT)}px`;
+
+    const viewportHeight = el.clientHeight;
+    const scrollTop = Math.max(0, el.scrollTop);
+    const maxScrollTop = el.scrollHeight - viewportHeight;
+    const maxVirtualScrollTop = totalHeight - viewportHeight;
+    let virtualScrollTop = scrollTop;
+    let offset = 0;
+
+    if (maxScrollTop > 0 && maxVirtualScrollTop > maxScrollTop + 1) {
+      const physicalTop = Math.min(scrollTop, maxScrollTop);
+      // Scroll dimensions are rounded, while scrollTop can be fractional.
+      const atEnd = physicalTop > 0 && maxScrollTop - physicalTop <= 1;
+      const progress = atEnd ? 1 : physicalTop / maxScrollTop;
+      virtualScrollTop = progress * maxVirtualScrollTop;
+      offset = physicalTop - virtualScrollTop;
+    }
+
     const range = getVirtualRange({
       itemCount: items.length,
       itemHeight,
-      viewportHeight: el.clientHeight,
-      scrollTop: el.scrollTop,
+      viewportHeight,
+      scrollTop: virtualScrollTop,
       overscan,
     });
 
     state.range = range;
-    mount.style.height = `${range.totalHeight}px`;
 
     const activeKeys = new Set();
 
     for (let index = range.start; index < range.end; index += 1) {
       const item = items[index];
       const key = getItemKey(state.options, item, index);
-      const top = index * itemHeight;
+      const top = index * itemHeight + offset;
       activeKeys.add(key);
 
       const existingRecord = state.nodesByKey.get(key);
