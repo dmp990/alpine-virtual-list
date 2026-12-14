@@ -50,8 +50,11 @@
     }
 
     const visibleStart = clamp(Math.floor(top / size), 0, count - 1);
-    const visibleCount = Math.max(1, Math.ceil(height / size));
-    const visibleEnd = clamp(visibleStart + visibleCount, 0, count);
+    const visibleEnd = clamp(
+      Math.ceil((top + height) / size),
+      visibleStart + 1,
+      count,
+    );
     const start = clamp(visibleStart - buffer, 0, count);
     const end = clamp(visibleEnd + buffer, start, count);
 
@@ -70,7 +73,9 @@
       "virtual-list",
       (el, { expression }, { cleanup, effect, evaluateLater }) => {
         const evaluate = evaluateLater(expression || "{}");
-        const template = el.querySelector("template");
+        const template = Array.from(el.children).find(
+          (child) => child.localName === "template",
+        );
 
         if (!template) {
           warn(
@@ -180,17 +185,20 @@
       const top = index * itemHeight;
       activeKeys.add(key);
 
-      let record = state.nodesByKey.get(key);
-
-      if (!record) {
-        record = createRecord(Alpine, template, state.options, item, index);
-        state.nodesByKey.set(key, record);
-        mount.append(record.node);
-      } else {
-        updateRecord(record, state.options, item, index);
+      const existingRecord = state.nodesByKey.get(key);
+      if (existingRecord) {
+        updateRecord(existingRecord, state.options, item, index);
+        positionRecord(existingRecord, top, itemHeight);
+        continue;
       }
 
+      const record = createRecord(Alpine, template, state.options, item, index);
       positionRecord(record, top, itemHeight);
+      state.nodesByKey.set(key, record);
+      Alpine.mutateDom(() => {
+        mount.append(record.node);
+        Alpine.initTree(record.node);
+      });
     }
 
     for (const [key, record] of state.nodesByKey) {
@@ -216,6 +224,7 @@
 
     node.setAttribute("data-virtual-list-item", "");
     node.style.position = "absolute";
+    node.style.top = "0px";
     node.style.left = "0";
     node.style.right = "0";
     node.style.width = "100%";
@@ -223,7 +232,6 @@
     node.style.willChange = "transform";
 
     Alpine.addScopeToNode(node, scope, template);
-    Alpine.initTree(node);
 
     return { node, scope };
   }

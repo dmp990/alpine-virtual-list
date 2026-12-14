@@ -5,10 +5,11 @@ const flush = async () => {
   await new Promise((resolve) => setTimeout(resolve, 0));
 };
 
-test("virtualized rows inherit parent Alpine scope and can update it", async () => {
+test("virtualized rows initialize in the parent Alpine component and can update it", async () => {
   const window = new Window({ url: "http://localhost" });
   window.document.body.innerHTML = `
     <div
+      id="component"
       x-data="{
         options: [
           { label: 'Alpha', value: 'alpha' },
@@ -25,10 +26,14 @@ test("virtualized rows inherit parent Alpine scope and can update it", async () 
         id="viewport"
         x-virtual-list="{ items: options, itemHeight: 44, as: 'item', key: 'value' }"
       >
+        <div>
+          <template x-if="false"><span>Unrelated template</span></template>
+        </div>
         <template>
           <button
             type="button"
             class="option"
+            x-init="$dispatch('row-init', { root: $root?.id, closest: $el.closest('#component')?.id })"
             x-on:click="setSelectedOption(item)"
             x-bind:class="selectedOption && selectedOption.value === item.value ? 'is-selected' : ''"
             x-bind:data-selected="selectedOption && selectedOption.value === item.value ? 'yes' : 'no'"
@@ -87,6 +92,16 @@ test("virtualized rows inherit parent Alpine scope and can update it", async () 
       configurable: true,
       value: 88,
     });
+    const initializedRows = [];
+    window.document
+      .getElementById("component")
+      .addEventListener("row-init", (event) => {
+        initializedRows.push({
+          ...event.detail,
+          top: event.target.style.top,
+          transform: event.target.style.transform,
+        });
+      });
 
     const [alpineModule, { default: virtualList }] = await Promise.all([
       import("alpinejs"),
@@ -105,6 +120,20 @@ test("virtualized rows inherit parent Alpine scope and can update it", async () 
 
     const options = [...window.document.querySelectorAll(".option")];
     expect(options).toHaveLength(2);
+    expect(initializedRows).toEqual([
+      {
+        root: "component",
+        closest: "component",
+        top: "0px",
+        transform: "translateY(0px)",
+      },
+      {
+        root: "component",
+        closest: "component",
+        top: "0px",
+        transform: "translateY(44px)",
+      },
+    ]);
     expect(options[1].getAttribute("data-selected")).toBe("yes");
     expect(window.document.getElementById("selected").textContent).toBe("Beta");
 

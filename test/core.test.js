@@ -287,7 +287,7 @@ describe("getVirtualRange", () => {
       scrollTop: 400,
     });
 
-    // visibleStart = floor(400/20) = 20, visibleEnd = 20 + ceil(100/20) = 25
+    // The viewport starts at row 20 and ends at the start of row 25.
     expect(range.visibleStart).toBe(20);
     expect(range.visibleEnd).toBe(25);
     // with default overscan of 5: start = 20 - 5 = 15, end = 25 + 5 = 30
@@ -295,17 +295,44 @@ describe("getVirtualRange", () => {
     expect(range.end).toBe(30);
   });
 
-  test("overscan 0 gives only the visible window", () => {
+  test("overscan 0 includes the partially visible last row", () => {
     const range = getVirtualRange({
       itemCount: 100,
-      itemHeight: 20,
+      itemHeight: 40,
       viewportHeight: 100,
-      scrollTop: 200,
+      scrollTop: 39,
       overscan: 0,
     });
 
+    expect(range.visibleStart).toBe(0);
+    expect(range.visibleEnd).toBe(4);
     expect(range.start).toBe(range.visibleStart);
     expect(range.end).toBe(range.visibleEnd);
+  });
+
+  test("excludes the row that starts at the exact viewport bottom", () => {
+    const range = getVirtualRange({
+      itemCount: 10,
+      itemHeight: 40,
+      viewportHeight: 100,
+      scrollTop: 20,
+      overscan: 0,
+    });
+
+    expect(range.visibleEnd).toBe(3);
+  });
+
+  test("keeps one visible row when the viewport has zero height", () => {
+    const range = getVirtualRange({
+      itemCount: 10,
+      itemHeight: 40,
+      viewportHeight: 0,
+      scrollTop: 40,
+      overscan: 0,
+    });
+
+    expect(range.visibleStart).toBe(1);
+    expect(range.visibleEnd).toBe(2);
   });
 
   // -- single item ---------------------------------------------------------
